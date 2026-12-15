@@ -1,0 +1,2736 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CEO // Ban giám đốc
+  MANAGER // Trưởng bộ phận
+  ACCOUNTANT // Kế toán dịch vụ
+  SALES // Kinh doanh
+  HR // Nhân sự
+  FINANCE // Kế toán nội bộ
+}
+
+enum CalendarKind {
+  EVENT
+  REMINDER
+  TODO
+}
+
+enum CalendarScope {
+  PERSONAL
+  DEPARTMENT
+  COMPANY
+}
+
+model User {
+  customerStatusChanges CustomerStatusHistory[]
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role      @default(ACCOUNTANT)
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime? // Soft delete support
+
+  mobileSessions    MobileSession[]
+  mobilePushDevices MobilePushDevice[]
+  calendarEvents    CalendarEvent[]    @relation("CalendarEventOwner")
+
+  assignedCustomers Customer[]   @relation("CustomerAssignee")
+  managedCustomers  Customer[]   @relation("CustomerManager")
+  executedCustomers Customer[]   @relation("CustomerExecutor")
+  assignedLeads     Lead[]       @relation("LeadAssignee")
+  auditLogs         AuditLog[]
+  attachments       Attachment[]
+
+  managedTasks  Task[] @relation("TaskManager")
+  assignedTasks Task[] @relation("TaskAssignee")
+  executedTasks Task[] @relation("TaskExecutor")
+
+  recordedPayments  PaymentLedger[]
+  publishedInvoices Invoice[]       @relation("InvoicePublisher")
+  taskComments      TaskComment[]
+
+  customFields Json?
+
+  departmentId           String?
+  department             Department?    @relation("UserDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  positionId             String?
+  position               Position?      @relation("UserPosition", fields: [positionId], references: [id], onDelete: SetNull)
+  leaveApproverId        String?
+  leaveApprover          User?          @relation("EmployeeLeaveApprover", fields: [leaveApproverId], references: [id], onDelete: SetNull)
+  leaveReviewees         User[]         @relation("EmployeeLeaveApprover")
+  escalatedLeaveRequests LeaveRequest[] @relation("LeaveEscalationReviewer")
+
+  managedDepartments             Department[]                 @relation("DepartmentManager")
+  userRoles                      UserRole[]
+  timekeepingLogs                TimekeepingLog[]
+  timekeepingAdjustments         TimekeepingAdjustment[]      @relation("AttendanceAdjustmentEmployee")
+  reviewedTimekeepingAdjustments TimekeepingAdjustment[]      @relation("AttendanceAdjustmentReviewer")
+  verifiedDocuments              CustomerOnboardingDocument[] @relation("DocVerifier")
+  onboardingHistories            OnboardingHistory[]          @relation("OnboardingHistoryUser")
+
+  employeeProfile              EmployeeProfile?
+  leaveRequests                LeaveRequest[]                @relation("LeaveOwner")
+  leaveDrafts                  LeaveDraft[]
+  approvedLeaves               LeaveRequest[]                @relation("LeaveApprover")
+  assignedLeaveRequests        LeaveRequest[]                @relation("LeaveReviewer")
+  leaveTypesAsOfficer          LeaveTypeSetting[]            @relation("LeaveTypeOfficer")
+  leaveRequestsAsOfficer       LeaveRequest[]                @relation("LeaveRequestOfficer")
+  firstApprovedLeaves          LeaveRequest[]                @relation("LeaveFirstApprover")
+  leaveBalances                LeaveAnnualBalance[]
+  leaveAllocations             LeaveAllocation[]             @relation("LeaveAllocationEmployee")
+  createdLeaveAllocations      LeaveAllocation[]             @relation("LeaveAllocationCreator")
+  reviewedLeaveAllocations     LeaveAllocation[]             @relation("LeaveAllocationReviewer")
+  remoteRequests               RemoteWorkRequest[]           @relation("RemoteOwner")
+  approvedRemotes              RemoteWorkRequest[]           @relation("RemoteApprover")
+  notifications                Notification[]
+  webPushSubscriptions         WebPushSubscription[]
+  notificationPreferences      NotificationPreference[]
+  notificationArchives         NotificationArchive[]
+  customerServiceStatusUpdates CustomerService[]             @relation("CustomerServiceStatusUpdater")
+  serviceContractLinksCreated  CustomerServiceContractLink[] @relation("ServiceContractLinkCreator")
+  assignedServices             CustomerService[]             @relation("CustomerServiceAssignee")
+  managedServices              CustomerService[]             @relation("CustomerServiceManager")
+  executedServices             CustomerService[]             @relation("CustomerServiceExecutor")
+  permissionOverrides          UserPermissionOverride[]
+  aiConversations              AiConversation[]
+  aiExportFiles                AiExportFile[]
+  aiMutationConfirmations      AiMutationConfirmation[]
+  aiUsageRecords               AiUsageRecord[]
+  aiUsageQuota                 AiUserQuota?
+  cancelledLeadItems           LeadItem[]                    @relation("LeadItemCanceller")
+  createdChatConversations     ChatConversation[]            @relation("ChatConversationCreator")
+  chatParticipations           ChatParticipant[]
+  sentChatMessages             ChatMessage[]                 @relation("ChatMessageSender")
+  uploadedChatAttachments      ChatAttachment[]              @relation("ChatAttachmentUploader")
+  googleOAuthConnection        GoogleOAuthConnection?
+
+  supervisorId     String?
+  supervisor       User?                  @relation("UserHierarchy", fields: [supervisorId], references: [id], onDelete: SetNull)
+  directReports    User[]                 @relation("UserHierarchy")
+  taskDeliverables TaskDeliverable[]      @relation("DeliverableCreator")
+  taskSubmissions  TaskReviewSubmission[] @relation("SubmissionCreator")
+  taskHandovers   TaskHandover[]
+
+  @@index([supervisorId])
+  @@index([leaveApproverId])
+}
+
+enum ChatMessageType {
+  TEXT
+  MEET_INVITE
+  SYSTEM
+}
+
+model ChatConversation {
+  id            String    @id @default(cuid())
+  directKey     String    @unique
+  createdById   String?
+  createdBy     User?     @relation("ChatConversationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lastMessageAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  participants ChatParticipant[]
+  messages     ChatMessage[]
+
+  @@index([lastMessageAt])
+  @@map("chat_conversations")
+}
+
+model ChatParticipant {
+  id                String           @id @default(cuid())
+  conversationId    String
+  conversation      ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt          DateTime         @default(now())
+  lastReadAt        DateTime?
+  lastReadMessageId String?
+
+  @@unique([conversationId, userId])
+  @@index([userId, conversationId])
+  @@map("chat_participants")
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String?
+  sender         User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  type           ChatMessageType  @default(TEXT)
+  content        String           @db.Text
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  attachments    ChatAttachment[]
+  meetingMinutes ChatMeetingMinutes?
+  meetingParts   ChatMeetingTranscriptPart[]
+  meetingInviteRootId String?
+  meetingInviteRoot   ChatMessage?  @relation("MeetingInviteCopies", fields: [meetingInviteRootId], references: [id], onDelete: SetNull)
+  meetingInviteCopies ChatMessage[] @relation("MeetingInviteCopies")
+
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+  @@index([meetingInviteRootId])
+  @@map("chat_messages")
+}
+
+model ChatMeetingMinutes {
+  inviteId     String      @id
+  invite       ChatMessage @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  transcript   String      @db.Text
+  draft        Json
+  approved     Json?
+  approvedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  references   ChatMeetingReference[]
+  referenceAnalysis ChatMeetingReferenceAnalysis?
+  tasks            Task[]
+
+  @@map("chat_meeting_minutes")
+}
+
+model ChatMeetingReference {
+  inviteId   String
+  minutes    ChatMeetingMinutes @relation(fields: [inviteId], references: [inviteId], onDelete: Cascade)
+  targetType String
+  targetId   String
+  createdAt  DateTime           @default(now())
+
+  @@id([inviteId, targetType, targetId])
+  @@map("chat_meeting_references")
+}
+
+enum ChatMeetingReferenceAnalysisStatus {
+  RUNNING
+  READY
+  FAILED
+}
+
+model ChatMeetingReferenceAnalysis {
+  inviteId     String                             @id
+  minutes      ChatMeetingMinutes                 @relation(fields: [inviteId], references: [inviteId], onDelete: Cascade)
+  runId        String                             @db.Uuid
+  status       ChatMeetingReferenceAnalysisStatus
+  hints        Json?
+  errorMessage String?
+  updatedAt    DateTime                           @updatedAt
+
+  @@map("chat_meeting_reference_analyses")
+}
+
+model ChatMeetingTranscriptPart {
+  inviteId    String
+  invite      ChatMessage @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  recordingId String     @db.Uuid
+  partIndex   Int
+  partCount   Int
+  transcript  String      @db.Text
+  model       String
+  createdAt   DateTime    @default(now())
+
+  @@id([inviteId, recordingId, partIndex])
+  @@index([createdAt])
+  @@map("chat_meeting_transcript_parts")
+}
+
+model ChatAttachment {
+  id           String      @id @default(cuid())
+  messageId    String
+  message      ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploadedById String?
+  uploadedBy   User?       @relation("ChatAttachmentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  originalName String
+  storageKey   String      @unique
+  contentType  String
+  size         Int
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([messageId])
+  @@index([uploadedById])
+  @@map("chat_attachments")
+}
+
+model GoogleOAuthConnection {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleEmail           String?
+  accessTokenEncrypted  String    @db.Text
+  refreshTokenEncrypted String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  scope                 String?   @db.Text
+  tokenType             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([accessTokenExpiresAt])
+  @@map("google_oauth_connections")
+}
+
+enum CustomerServiceStatus {
+  PENDING
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum ServiceContractLinkStatus {
+  ACTIVE
+  INACTIVE
+  REPLACED
+}
+
+enum ServiceStatus {
+  LEAD
+  REVIEWING
+  ACTIVE
+  PAUSED
+  CHURNED
+  DISSOLVED
+}
+
+enum PipelineStage {
+  TIEP_CAN
+  TU_VAN
+  BAO_GIA
+  DAM_PHAN
+  CHOT
+  ONBOARDING
+}
+
+enum AttachmentKind {
+  CONTRACT
+  DOCUMENT
+  TASK_DELIVERABLE
+  OTHER
+}
+
+enum DeliverableType {
+  FILE
+  LINK
+}
+
+enum ImportRowStatus {
+  OK
+  NEEDS_REVIEW
+  ERROR
+}
+
+enum CredentialType {
+  TAX_PORTAL
+  EINVOICE
+  EINVOICE_LOOKUP
+  BHXH
+  BANK
+  ACCOUNTING_SW
+  OTHER
+}
+
+enum CustomerType {
+  DOANH_NGHIEP
+  HO_KINH_DOANH
+}
+
+model Customer {
+  statusHistories CustomerStatusHistory[]
+  id               String       @id @default(cuid())
+  customerType     CustomerType @default(DOANH_NGHIEP)
+  referenceCode    String?
+  fileCode         String?
+  taxCode          String?      @db.VarChar(20)
+  identityCard     String? // Số CCCD / CMND / Hộ chiếu (dành cho Cá nhân)
+  name             String
+  address          String?
+  charterCapital   BigInt?
+  businessField    String?
+  establishedAt    DateTime?
+  legalRepName     String?
+  legalRepTitle    String?
+  legalRepBirthday DateTime?
+  industry         String?
+  clientNote       String?
+
+  serviceStatus     ServiceStatus  @default(LEAD)
+  pipelineStage     PipelineStage?
+  serviceYear       Int?
+  serviceStartAt    DateTime?
+  statusChangedAt   DateTime?
+  statusEffectiveAt DateTime?
+  pausedUntil       DateTime?
+  pauseReminderAt   DateTime?
+  scaleNote         String?
+
+  assigneeId String?
+  assignee   User?   @relation("CustomerAssignee", fields: [assigneeId], references: [id])
+  managerId  String?
+  manager    User?   @relation("CustomerManager", fields: [managerId], references: [id])
+
+  executorId String?
+  executor   User?   @relation("CustomerExecutor", fields: [executorId], references: [id], onDelete: SetNull)
+
+  needsReview Boolean @default(false)
+  reviewNote  String?
+
+  taxAgent              String?
+  vatMethod             String?
+  taxPeriod             String?
+  serviceStartDate      DateTime?
+  firstTaxPeriod        String?
+  accountingSoft        String?
+  invoiceSoft           String?
+  estimatedDocuments    Int?
+  employeeCount         Int?
+  hasPayrollBhxh        Boolean                      @default(false)
+  priorAccountingStatus String?
+  priorTaxObligation    String?
+  onboardingStatus      OnboardingStatus             @default(PENDING)
+  onboardingDocuments   CustomerOnboardingDocument[]
+  onboardingHistories   OnboardingHistory[]
+
+  prepaidBalance BigInt  @default(0)
+  paymentType    String?
+
+  contacts          Contact[]
+  contracts         Contract[]
+  attachments       Attachment[]
+  tasks             Task[]
+  taskConfigs       ClientTaskConfig[]
+  checklistItems    TaskChecklistItem[]
+  recurringServices CustomerService[]
+  leads             Lead[]              @relation("CustomerLeads")
+
+  importRowId String?    @unique
+  importRow   ImportRow? @relation(fields: [importRowId], references: [id])
+
+  invoices Invoice[]
+  payments PaymentLedger[]
+
+  customFields Json?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([taxCode])
+  @@index([serviceStatus])
+  @@index([assigneeId])
+  @@index([managerId])
+  @@index([executorId])
+  @@map("customers")
+}
+
+model Contact {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  name       String?
+  title      String?
+  department String?
+  phone      String?
+  email      String?
+  isPrimary  Boolean @default(false)
+  note       String?
+
+  customFields Json?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([customerId])
+  @@map("contacts")
+}
+
+model Contract {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  sourceLeadId String? @unique
+  sourceLead   Lead?   @relation("ConvertedLeadContract", fields: [sourceLeadId], references: [id], onDelete: SetNull)
+
+  serviceType     String?
+  fee             BigInt?
+  billingCycle    String?
+  // Explicit net price for ONE billing cycle; never inferred from the contract total.
+  recurringNetFee BigInt?
+  effectiveAt     DateTime?
+  expireAt        DateTime?
+  status          String?   @default("DRAFT") // DRAFT | ACTIVE | EXPIRED | TERMINATED | RENEWED
+  note            String?
+
+  contractCode String?
+  contractType String  @default("DINH_KY") // DINH_KY | VU_VIEC
+  docType      String  @default("HOP_DONG") // HOP_DONG | PHU_LUC
+  templateKind String? // company | hkd | addendum | addendum_hr
+  abbr         String?
+
+  signedAt        DateTime?
+  nextReviewDate  DateTime?
+  terminationDate DateTime?
+  serviceStartAt  DateTime?
+  serviceEndAt    DateTime?
+  employeeRange   String?
+
+  customerRep       String?
+  customerRepGender String?
+  customerRepTitle  String?
+  partyAPhone       String?
+
+  dhpEntity   String?
+  dhpRep      String?
+  dhpRepTitle String?
+
+  netFee        BigInt?
+  vatPercent    Int?
+  vatFee        BigInt?
+  grossFee      BigInt?
+  amountInWords String?
+
+  taxPercent       Int?
+  taxLabel         String? @default("VAT")
+  currency         String? @default("VND")
+  documentTemplate String?
+
+  paymentTerms    String? @db.Text
+  discountPercent Float?  @default(0)
+
+  unlockEditable Boolean @default(false)
+
+  parentContractId   String?
+  parent             Contract?  @relation("ContractLineage", fields: [parentContractId], references: [id], onDelete: SetNull)
+  children           Contract[] @relation("ContractLineage")
+  accumulateToParent Boolean    @default(false)
+  refContractNo      String?
+  refContractDate    DateTime?
+  addendumContent    String?    @db.Text
+
+  items        ContractServiceItem[]
+  attachments  Attachment[]
+  serviceLinks CustomerServiceContractLink[]
+
+  invoices Invoice[]
+
+  customFields Json?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([customerId])
+  @@index([status])
+  @@index([parentContractId])
+  @@map("contracts")
+}
+
+model ContractServiceItem {
+  id         String   @id @default(cuid())
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  order     Int
+  name      String  @db.Text
+  unit      String? @default("Tháng")
+  period    String?
+  unitPrice BigInt  @default(0)
+  amount    BigInt  @default(0)
+
+  oldUnitPrice  BigInt?
+  oldVatPercent Int?
+  newVatPercent Int?
+
+  serviceCatalogId String?
+  serviceCatalog   ServiceCatalog? @relation(fields: [serviceCatalogId], references: [id], onDelete: SetNull)
+
+  scopeIncluded    String? @db.Text
+  scopeExcluded    String? @db.Text
+  applicablePeriod String?
+  documentVolume   String?
+
+  serviceLinks CustomerServiceContractLink[]
+
+  createdAt DateTime @default(now())
+
+  @@index([contractId])
+  @@index([serviceCatalogId])
+  @@map("contract_service_items")
+}
+
+model ImportBatch {
+  id          String      @id @default(cuid())
+  source      String
+  totalRows   Int         @default(0)
+  okCount     Int         @default(0)
+  reviewCount Int         @default(0)
+  errorCount  Int         @default(0)
+  dryRun      Boolean     @default(false)
+  note        String?
+  rows        ImportRow[]
+
+  createdAt DateTime @default(now())
+
+  @@map("import_batches")
+}
+
+model ImportRow {
+  id        String          @id @default(cuid())
+  batchId   String
+  batch     ImportBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNumber Int
+  status    ImportRowStatus @default(OK)
+  rawData   String?
+  message   String?
+
+  customer Customer?
+
+  createdAt DateTime @default(now())
+
+  @@index([batchId])
+  @@index([status])
+  @@map("import_rows")
+}
+
+model Attachment {
+  id              String           @id @default(cuid())
+  customerId      String?
+  customer        Customer?        @relation(fields: [customerId], references: [id])
+  contractId      String?
+  contract        Contract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  taskId          String?
+  task            Task?            @relation("TaskAttachments", fields: [taskId], references: [id], onDelete: SetNull)
+  taskDeliverable TaskDeliverable? @relation("TaskDeliverableAttachment")
+  kind            AttachmentKind
+  uploadedById    String?
+  uploadedBy      User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  originalName    String
+  storageKey      String?
+  contentType     String?
+  size            Int?
+  manualUpload    Boolean          @default(false)
+  note            String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([customerId])
+  @@index([contractId])
+  @@index([uploadedById])
+  @@index([taskId])
+  @@map("attachments")
+}
+
+model AuditLog {
+  id         String  @id @default(cuid())
+  userId     String?
+  user       User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  detail     String?
+  ipAddress  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt, id])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@map("system_settings")
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum AiMutationResource {
+  CUSTOMER
+  TASK
+  DYNAMIC_TOOL
+  DASHBOARD
+}
+
+enum AiMutationAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum AiMutationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum AiRequestStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+  REJECTED
+  RATE_LIMITED
+}
+
+model AiConversation {
+  id                    String                   @id @default(cuid())
+  userId                String
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                 String
+  messages              AiMessage[]
+  exportFiles           AiExportFile[]
+  mutationConfirmations AiMutationConfirmation[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           AiMessageRole
+  content        String         @db.Text
+  requestId      String?        @unique
+  domain         String?
+  intent         String?
+  status         String?
+  provider       String?
+  sources        Json?
+  confirmations  Json?
+  groundedData   Json?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+model AiExportFile {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  requestId      String
+  resource       String
+  format         String
+  originalName   String
+  storageKey     String         @unique
+  contentType    String
+  size           Int
+  createdAt      DateTime       @default(now())
+
+  @@index([userId, createdAt])
+  @@index([conversationId, createdAt])
+  @@index([requestId])
+  @@map("ai_export_files")
+}
+
+model AiUsageRecord {
+  id                  String          @id @default(cuid())
+  requestId           String          @unique
+  userId              String
+  user                User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId      String?
+  provider            String
+  model               String
+  status              AiRequestStatus @default(PROCESSING)
+  domain              String?
+  inputTokens         Int             @default(0)
+  outputTokens        Int             @default(0)
+  totalTokens         Int             @default(0)
+  estimatedCostMicros Int             @default(0)
+  latencyMs           Int             @default(0)
+  toolCallCount       Int             @default(0)
+  errorCode           String?
+  completedAt         DateTime?
+  createdAt           DateTime        @default(now())
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([provider, model, createdAt])
+  @@map("ai_usage_records")
+}
+
+model AiUserQuota {
+  id                     String   @id @default(cuid())
+  userId                 String   @unique
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestsPerMinute      Int      @default(20)
+  requestsPerDay         Int      @default(500)
+  monthlyTokenLimit      Int      @default(1000000)
+  monthlyCostLimitMicros Int      @default(20000000)
+  isEnabled              Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@map("ai_user_quotas")
+}
+
+model AiMutationConfirmation {
+  id             String             @id @default(cuid())
+  userId         String
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   AiConversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  resource       AiMutationResource
+  action         AiMutationAction
+  targetId       String?
+  payload        Json
+  summary        String             @db.Text
+  status         AiMutationStatus   @default(PENDING)
+  expiresAt      DateTime
+  resolvedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([userId, status, expiresAt])
+  @@index([conversationId, createdAt])
+  @@map("ai_mutation_confirmations")
+}
+
+enum AiKnowledgeStatus {
+  DRAFT
+  INDEXING
+  PUBLISHED
+  ARCHIVED
+  FAILED
+}
+
+model AiKnowledgeDocument {
+  id                 String                @id @default(cuid())
+  title              String
+  sourceUrl          String?
+  description        String?               @db.Text
+  // PUBLISHED means indexing is complete; it does not require document approval.
+  status             AiKnowledgeStatus     @default(PUBLISHED)
+  contentText        String?               @db.Text
+  fileHash           String?
+  contentHash        String?               @unique
+  sourceFileName     String?
+  sourceFileSize     Int?
+  extractionWarnings Json?
+  seriesId           String?
+  version            Int                   @default(1)
+  supersedesId       String?
+  createdById        String?
+  indexedAt          DateTime?             @map("publishedAt")
+  chunks             AiKnowledgeChunk[]
+  ingestion          AiKnowledgeIngestion?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([seriesId, version])
+  @@index([status, updatedAt])
+  @@index([fileHash])
+  @@index([seriesId])
+  @@map("ai_knowledge_documents")
+}
+
+// Durable, knowledge-only PDF processing. Chat attachments retain their short-file limits.
+model AiKnowledgeIngestion {
+  id                 String              @id @default(cuid())
+  documentId         String              @unique
+  document           AiKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  storageKey         String
+  storageDriver      String
+  sourceHash         String
+  status             String              @default("QUEUED")
+  totalPages         Int?
+  errorMessage       String?             @db.Text
+  leaseToken         String?
+  leaseUntil         DateTime?
+  nextRunAt          DateTime            @default(now())
+  embeddingProviders String[]            @default([])
+  requestedById      String?             @map("publishingActorId")
+  indexCursor        Int                 @default(0)
+  chunksPrepared     Boolean             @default(false)
+  pages              AiKnowledgePage[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([status, nextRunAt, leaseUntil])
+  @@map("ai_knowledge_ingestions")
+}
+
+model AiKnowledgePage {
+  id           String               @id @default(cuid())
+  ingestionId  String
+  ingestion    AiKnowledgeIngestion @relation(fields: [ingestionId], references: [id], onDelete: Cascade)
+  pageNumber   Int
+  status       String               @default("QUEUED")
+  method       String?
+  content      String               @default("") @db.Text
+  confidence   Float?
+  warnings     String[]             @default([])
+  errorMessage String?              @db.Text
+  attempts     Int                  @default(0)
+  editedById   String?              @map("reviewedById")
+  editedAt     DateTime?            @map("reviewedAt")
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@unique([ingestionId, pageNumber])
+  @@index([ingestionId, status, pageNumber])
+  @@map("ai_knowledge_pages")
+}
+
+model AiKnowledgeChunk {
+  id              String                      @id @default(cuid())
+  documentId      String
+  document        AiKnowledgeDocument         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  embeddings      AiKnowledgeEmbedding[]
+  chunkIndex      Int
+  content         String                      @db.Text
+  searchText      String                      @default("") @map("search_text") @db.Text
+  searchVector    Unsupported("tsvector")?    @default(dbgenerated("to_tsvector('simple'::regconfig, search_text)")) @map("search_vector")
+  embedding       Float[]                     @default([])
+  embeddingVector Unsupported("vector(768)")? @map("embedding_vector")
+  embeddingModel  String?
+  metadata        Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([documentId, chunkIndex])
+  @@index([searchVector], type: Gin)
+  @@map("ai_knowledge_chunks")
+}
+
+model AiKnowledgeEmbedding {
+  id              String                      @id @default(cuid())
+  chunkId         String
+  chunk           AiKnowledgeChunk            @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  provider        String
+  model           String
+  dimensions      Int                         @default(768)
+  embedding       Float[]
+  embeddingVector Unsupported("vector(768)")? @map("embedding_vector")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([chunkId, provider, model])
+  @@index([provider, model])
+  @@map("ai_knowledge_embeddings")
+}
+
+model AiDynamicTool {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  displayName       String
+  description       String    @db.Text
+  domain            String
+  sqlTemplate       String?   @db.Text
+  queryPlanTemplate Json?
+  parametersSchema  Json
+  isEnabled         Boolean   @default(true)
+  isSystem          Boolean   @default(false)
+  usageCount        Int       @default(0)
+  lastUsedAt        DateTime?
+  createdBy         String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([domain, isEnabled])
+  @@index([name])
+  @@map("ai_dynamic_tools")
+}
+
+model AiDynamicDashboard {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  description String?  @db.Text
+  domain      String   @default("system")
+  layout      Json
+  widgets     Json
+  filters     Json?
+  isPublished Boolean  @default(true)
+  isFavorite  Boolean  @default(false)
+  orderIndex  Int      @default(0)
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([domain, isPublished])
+  @@index([slug])
+  @@map("ai_dynamic_dashboards")
+}
+
+enum LeadStatus {
+  NEW
+  QUALIFYING
+  QUOTED
+  WAITING_SIGN
+  WON
+  LOST
+}
+
+enum ServiceType {
+  RECURRING
+  YEARLY
+  ONE_OFF
+}
+
+enum TaxPeriodType {
+  MONTHLY
+  QUARTERLY
+  FLEXIBLE
+  YEARLY
+  NONE
+}
+
+model ServiceCatalog {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  category    String  @default("KE_TOAN_THUE") // KE_TOAN_THUE
+  description String? @db.Text
+  basePrice   BigInt  @default(0)
+  unit        String? @default("Tháng")
+  active      Boolean @default(true)
+
+  serviceType   ServiceType   @default(RECURRING)
+  taxPeriodType TaxPeriodType @default(FLEXIBLE)
+
+  // Open attributes for pricing & dynamic workflows
+  taskCategoryId    String?
+  taskCategory      TaskCategory? @relation(fields: [taskCategoryId], references: [id], onDelete: SetNull)
+  billingCycles     String[]      @default(["THANG"])
+  costPrice         BigInt?
+  vatPercent        Int           @default(8)
+  // Legacy columns retained for existing data, excluded from the application client.
+  commissionPercent Int           @default(0) @ignore
+  commissionAmount  BigInt        @default(0) @ignore
+
+  currency String?  @default("VND")
+  tags     String[] @default([])
+
+  // Per-service SOP toggle: list of Stage/Template IDs disabled for this service
+  disabledStageIds    String[] @default([])
+  disabledTemplateIds String[] @default([])
+
+  leadItems     LeadItem[]
+  contractItems ContractServiceItem[]
+  customerLinks CustomerService[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([category])
+  @@index([active])
+  @@index([taskCategoryId])
+  @@map("service_catalog")
+}
+
+model CustomerService {
+  id                String                @id @default(cuid())
+  customerId        String
+  customer          Customer              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  serviceCatalogId  String
+  serviceCatalog    ServiceCatalog        @relation(fields: [serviceCatalogId], references: [id], onDelete: Cascade)
+  billingCycle      String                @default("THANG") // THANG | QUY | VU_VIEC
+  workFrequency     String? // THANG | QUY | NAM | VU_VIEC | THEO_KY_KE_KHAI_KHACH_HANG
+  active            Boolean               @default(true)
+  status            CustomerServiceStatus @default(PENDING)
+  statusReason      String?
+  statusEffectiveAt DateTime?
+  statusUpdatedById String?
+  statusUpdatedBy   User?                 @relation("CustomerServiceStatusUpdater", fields: [statusUpdatedById], references: [id], onDelete: SetNull)
+
+  managerId  String?
+  manager    User?   @relation("CustomerServiceManager", fields: [managerId], references: [id], onDelete: SetNull)
+  assigneeId String?
+  assignee   User?   @relation("CustomerServiceAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  executorId String?
+  executor   User?   @relation("CustomerServiceExecutor", fields: [executorId], references: [id], onDelete: SetNull)
+
+  startDate       DateTime?
+  endDate         DateTime?
+  negotiatedPrice BigInt?
+  note            String?
+
+  tasks         Task[]
+  contractLinks CustomerServiceContractLink[]
+  clientConfigs ClientTaskConfig[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([customerId, serviceCatalogId])
+  @@index([customerId])
+  @@index([serviceCatalogId])
+  @@index([status])
+  @@index([executorId])
+  @@map("customer_services")
+}
+
+model CustomerServiceContractLink {
+  id                    String                    @id @default(cuid())
+  customerServiceId     String
+  customerService       CustomerService           @relation(fields: [customerServiceId], references: [id], onDelete: Cascade)
+  contractId            String
+  contract              Contract                  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  contractServiceItemId String?
+  contractServiceItem   ContractServiceItem?      @relation(fields: [contractServiceItemId], references: [id], onDelete: SetNull)
+  status                ServiceContractLinkStatus @default(ACTIVE)
+  startDate             DateTime?
+  endDate               DateTime?
+  note                  String?
+  createdById           String?
+  createdBy             User?                     @relation("ServiceContractLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([customerServiceId])
+  @@index([contractId])
+  @@index([contractServiceItemId])
+  @@index([status])
+  @@map("customer_service_contract_links")
+}
+
+model Lead {
+  id           String     @id @default(cuid())
+  title        String
+  companyName  String?
+  taxCode      String?
+  legalRepName String?
+  legalRepTitle String?
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  value        BigInt     @default(0)
+  status       LeadStatus @default(NEW)
+
+  assigneeId String?
+  assignee   User?   @relation("LeadAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  source            String?   @default("Truyền thống") // Website, Referral, Event, Cold Call...
+  note              String?   @db.Text
+  expectedCloseDate DateTime?
+  probability       Int?
+  lostReason        String?
+
+  customerType          CustomerType @default(DOANH_NGHIEP)
+  identityCard          String?
+  address               String?
+  businessField         String?
+  establishedAt         DateTime?
+  taxAgent              String?
+  vatMethod             String?
+  taxPeriod             String?
+  firstTaxPeriod        String?
+  accountingSoft        String?
+  invoiceSoft           String?
+  estimatedDocuments    Int?
+  employeeCount         Int?
+  hasPayrollBhxh        Boolean      @default(false)
+  priorAccountingStatus String?
+  priorTaxObligation    String?
+
+  linkedCustomerId String?
+  linkedCustomer   Customer? @relation("CustomerLeads", fields: [linkedCustomerId], references: [id], onDelete: SetNull)
+  convertedContract Contract? @relation("ConvertedLeadContract")
+
+  items LeadItem[]
+
+  vatPercent      Float?  @default(10)
+  discountPercent Float?  @default(0)
+  paymentTerms    String? @db.Text
+
+  customFields Json?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([status])
+  @@index([assigneeId])
+  @@map("leads")
+}
+
+model LeadItem {
+  id               String          @id @default(cuid())
+  leadId           String
+  lead             Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  serviceCatalogId String?
+  serviceCatalog   ServiceCatalog? @relation(fields: [serviceCatalogId], references: [id], onDelete: SetNull)
+
+  serviceName String
+  quantity    Int     @default(1)
+  unitPrice   BigInt  @default(0)
+  amount      BigInt  @default(0)
+  note        String?
+
+  billingType     String? @default("ONEOFF")
+  discountPercent Float?  @default(0)
+  vatPercent      Float?  @default(0)
+
+  scopeIncluded    String? @db.Text
+  scopeExcluded    String? @db.Text
+  applicablePeriod String?
+  documentVolume   String?
+
+  status        String    @default("ACTIVE") // ACTIVE | REMOVED
+  cancelReason  String?   @db.Text
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?     @relation("LeadItemCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+  @@index([serviceCatalogId])
+  @@index([status])
+  @@map("lead_items")
+}
+
+enum CustomFieldEntityType {
+  CUSTOMER
+  CONTRACT
+  LEAD
+  TASK
+  SOP_STEP
+  USER
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  SELECT
+  BOOLEAN
+  MULTI_SELECT
+}
+
+model CustomFieldDefinition {
+  id                      String                @id @default(cuid())
+  entityType              CustomFieldEntityType
+  fieldKey                String
+  fieldLabel              String
+  fieldType               CustomFieldType       @default(TEXT)
+  options                 String?               @db.Text
+  isRequired              Boolean               @default(false)
+  defaultValue            String?               @db.Text
+  order                   Int                   @default(0)
+  active                  Boolean               @default(true)
+  applicableCustomerTypes String?               @db.Text // comma-separated customer types, e.g. ENTERPRISE,HOUSEHOLD
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([entityType, fieldKey])
+  @@index([entityType, active])
+  @@map("custom_field_definitions")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  WAITING_DOCS
+  REVIEW
+  STUCK
+  DONE
+  SUBMITTED
+  DELIVERED
+}
+
+model TaskCategory {
+  id              String           @id @default(cuid())
+  name            String // VD: "Dịch vụ Kế toán", "Dịch vụ Pháp lý"
+  code            String           @unique // VD: "ACC", "LEG"
+  order           Int              @default(0)
+  active          Boolean          @default(true)
+  stages          TaskStage[]
+  templates       TaskTemplate[]
+  tasks           Task[]
+  serviceCatalogs ServiceCatalog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("task_categories")
+}
+
+model TaskStage {
+  id              String         @id @default(cuid())
+  name            String // VD: "Giai đoạn 1: Chuẩn bị chứng từ"
+  order           Int            @default(0)
+  frequency       String         @default("THANG") // THANG | QUY | NAM | VU_VIEC | THEO_KY_KE_KHAI_KHACH_HANG
+  active          Boolean        @default(true)
+  enforcePrevGate Boolean        @default(true) // Bắt buộc hoàn thành Gate của GĐ trước
+  categoryId      String
+  category        TaskCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  templates       TaskTemplate[]
+  tasks           Task[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([categoryId])
+  @@map("task_stages")
+}
+
+model TaskTemplate {
+  id                String       @id @default(cuid())
+  code              String       @unique // VD: "AC-1"
+  name              String
+  groupCode         String // Bộ phận/Nhóm: AC / KS / TA / RS...
+  stageId           String
+  stage             TaskStage    @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  categoryId        String
+  category          TaskCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  isRequiredDefault Boolean      @default(true)
+  isGate            Boolean      @default(false)
+  benchmarkHours    Float        @default(1)
+  prerequisiteId    String? // ID của template yêu cầu trước
+  appliesWhen       String       @default("always")
+  sortOrder         Int          @default(0)
+  active            Boolean      @default(true)
+  deadlineOffset    Int?
+  deadlineBase      String?
+  performerRole     String?
+  requiresReview    Boolean      @default(false)
+  frequencyOverride String? // THANG | QUY | NAM | VU_VIEC | THEO_KY_KE_KHAI_KHACH_HANG
+  yearlyMonth       Int? // 1..12
+
+  configs            ClientTaskConfig[]
+  checklistTemplates TaskTemplateChecklist[]
+  tasks              Task[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stageId])
+  @@index([categoryId])
+  @@index([groupCode])
+  @@map("task_templates")
+}
+
+model TaskTemplateChecklist {
+  id         String       @id @default(cuid())
+  templateId String
+  template   TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  title      String
+  isRequired Boolean      @default(true)
+  order      Int          @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([templateId])
+  @@map("task_template_checklists")
+}
+
+model ClientTaskConfig {
+  id                   String       @id @default(cuid())
+  customerId           String
+  customer             Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  templateId           String
+  template             TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  isEnabled            Boolean      @default(true)
+  customBenchmarkHours Float?
+  frequency            String? // THANG | QUY | null
+  note                 String?
+
+  customerServiceId String?
+  customerService   CustomerService? @relation(fields: [customerServiceId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([customerId, templateId])
+  @@index([customerId])
+  @@index([templateId])
+  @@map("client_task_configs")
+}
+
+model Task {
+  activityLogs TaskActivityLog[]
+  id         String     @id @default(cuid())
+  customerId String?
+  customer   Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  adHocAssignmentBatchId String? @db.Uuid
+  meetingInviteId  String?
+  meetingActionKey String?
+  meetingMinutes   ChatMeetingMinutes? @relation(fields: [meetingInviteId], references: [inviteId], onDelete: SetNull)
+  title      String
+  type       String? // VD: "Khai GTGT", "Khai TNCN"
+  period     String? // VD: "2026-06", "2026-Q2"
+  status     TaskStatus @default(TODO)
+
+  taxKind     String?
+  taskKind    String?
+  receiptNo   String?
+  referenceNo String?
+
+  serviceItemId String?
+
+  customerServiceId String?
+  customerService   CustomerService? @relation(fields: [customerServiceId], references: [id], onDelete: SetNull)
+
+  templateId String?
+  template   TaskTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  stageId    String?
+  stage      TaskStage?    @relation(fields: [stageId], references: [id], onDelete: SetNull)
+  categoryId String?
+  category   TaskCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  // Lưu thông tin snapshot từ template tại thời điểm tạo để tránh thay đổi quá khứ
+  templateCode           String?
+  phase                  Int?
+  groupCode              String?
+  benchmarkHours         Float?
+  isGate                 Boolean @default(false)
+  requiresReview         Boolean @default(false)
+  prerequisiteTemplateId String?
+  sopSnapshot            Json?
+
+  startedAt       DateTime?
+  actualHours     Float?
+
+  stuckNote       String?
+  stuckAt         DateTime?
+  stuckLevel      String? // e.g. "REVIEWER" | "MANAGER"
+  stuckRemindedAt DateTime?
+  resolutionNote  String?
+  waitNote        String?
+  waitStartedAt   DateTime?
+  pausedSeconds   Int       @default(0)
+  pausedAt        DateTime?
+  autoPaused      Boolean   @default(false)
+  hoursCapped     Boolean   @default(false)
+
+  revertedAt   DateTime?
+  revertReason String?
+  revertedById String?
+
+  parentTaskId String?
+  parentTask   Task?   @relation("TaskParent", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  children     Task[]  @relation("TaskParent")
+
+  managerId  String?
+  manager    User?   @relation("TaskManager", fields: [managerId], references: [id], onDelete: SetNull)
+  assigneeId String?
+  assignee   User?   @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  executorId String?
+  executor   User?   @relation("TaskExecutor", fields: [executorId], references: [id], onDelete: SetNull)
+
+  dueAt       DateTime?
+  completedAt DateTime?
+  note        String?
+
+  checklist           TaskChecklistItem[]
+  attachments         Attachment[]           @relation("TaskAttachments")
+  deliverables        TaskDeliverable[]
+  reviewSubmissions   TaskReviewSubmission[]
+  handovers           TaskHandover[]
+  reverts             TaskRevert[]
+  comments            TaskComment[]
+
+  customFields Json?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([customerId, taskKind, period])
+  @@unique([customerId, serviceItemId, period])
+  @@unique([customerId, templateId, period])
+  @@unique([customerServiceId, period, type])
+  @@unique([meetingInviteId, meetingActionKey])
+  @@index([adHocAssignmentBatchId])
+  @@index([customerId])
+  @@index([customerServiceId])
+  @@index([managerId])
+  @@index([assigneeId])
+  @@index([executorId])
+  @@index([status])
+  @@index([parentTaskId])
+  @@index([templateId])
+  @@index([stageId])
+  @@index([categoryId])
+  @@map("tasks")
+}
+
+model TaskChecklistItem {
+  id            String    @id @default(cuid())
+  taskId        String
+  task          Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title         String
+  isRequired    Boolean   @default(true)
+  done          Boolean   @default(false)
+  order         Int       @default(0)
+  dueAt         DateTime?
+  catalogItemId String?
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@index([customerId])
+  @@map("task_checklist_items")
+}
+
+model TaskRevert {
+  id           String   @id @default(cuid())
+  taskId       String
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  revertedAt   DateTime @default(now())
+  revertReason String?
+  revertedById String?
+  metadata     Json?
+
+  @@index([taskId])
+  @@map("task_reverts")
+}
+
+model TaskDeliverable {
+  id           String          @id @default(cuid())
+  taskId       String
+  task         Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  type         DeliverableType
+  title        String
+  attachmentId String?         @unique
+  attachment   Attachment?     @relation("TaskDeliverableAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
+  url          String?
+  note         String?         @db.Text
+  isFinal      Boolean         @default(false)
+  isLocked     Boolean         @default(false)
+  createdById  String
+  createdBy    User            @relation("DeliverableCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  deletedAt    DateTime?
+
+  @@index([taskId, deletedAt])
+  @@index([createdById])
+  @@map("task_deliverables")
+}
+
+model TaskReviewSubmission {
+  id             String    @id @default(cuid())
+  taskId         String
+  task           Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  deliverableIds Json
+  submissionNote String?   @db.Text
+  submittedById  String
+  submittedBy    User      @relation("SubmissionCreator", fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedAt    DateTime  @default(now())
+  approvedAt     DateTime?
+  approvedById   String?
+
+  @@index([taskId, submittedAt])
+  @@map("task_review_submissions")
+}
+
+model TaskHandover {
+  id             String   @id @default(cuid())
+  taskId         String
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  deliverableIds Json
+  recipient      String?
+  note           String?  @db.Text
+  handedOverById String
+  handedOverBy   User     @relation(fields: [handedOverById], references: [id], onDelete: Restrict)
+  handedOverAt   DateTime @default(now())
+  invalidatedAt  DateTime?
+  updatedAt      DateTime @updatedAt
+
+  @@index([taskId, handedOverAt])
+  @@map("task_handovers")
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([userId])
+  @@map("task_comments")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  POSTED
+}
+
+enum PaymentLedgerKind {
+  PAYMENT
+  PREPAID
+  REVERSAL
+}
+
+enum PaymentChannel {
+  CASH
+  BANK_TRANSFER
+}
+
+model Invoice {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  contractId String?
+  contract   Contract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+
+  number        String?
+  amount        BigInt        @default(0)
+  paidAmount    BigInt        @default(0)
+  issueDate     DateTime? // A draft may not have an official invoice date yet.
+  dueDate       DateTime?
+  paidDate      DateTime?
+  status        InvoiceStatus @default(DRAFT)
+  period        String?
+  vatPercent    Float?
+  note          String?
+  isOpening     Boolean       @default(false)
+  referenceCode String?
+  generationKey String?       @unique
+  currency      String?       @default("VND")
+  invoiceType   String?       @default("SERVICE")
+  customerType  CustomerType?
+  sentAt        DateTime?
+  sentById      String?
+  sentBy        User?         @relation("InvoicePublisher", fields: [sentById], references: [id], onDelete: SetNull)
+
+  parentInvoiceId String?
+  parentInvoice   Invoice?  @relation("InvoiceVat", fields: [parentInvoiceId], references: [id], onDelete: SetNull)
+  childInvoices   Invoice[] @relation("InvoiceVat")
+
+  payments        PaymentLedger[]
+  vatDemo         VatDemoInvoice?
+  misaIssue       MisaInvoiceIssue?
+  paymentRequests FinancePaymentRequest[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([customerId])
+  @@index([contractId])
+  @@index([status])
+  @@index([parentInvoiceId])
+  @@index([referenceCode])
+  @@index([sentById])
+  @@map("invoices")
+}
+
+// A sandbox e-invoice is separate from receivable posting and cash receipts.
+enum MisaIssueStatus {
+  PREVIEWED
+  QUEUED
+  PUBLISHING
+  UNKNOWN
+  ISSUED
+  FAILED
+}
+
+model MisaInvoiceIssue {
+  id                String          @id @default(uuid())
+  invoiceId         String          @unique
+  invoice           Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  environment       String          @default("TEST")
+  accountKey        String
+  series            String
+  templateNo        String
+  invoiceDate       String? // Explicit tax-invoice date; independent of Invoice.issueDate (internal document).
+  dateBasis         String? // SERVICE_COMPLETED | SERVICE_PAYMENT, confirmed by the accountant.
+  dateNote          String?
+  status            MisaIssueStatus @default(PREVIEWED)
+  payload           Json
+  payloadHash       String
+  previewedAt       DateTime?
+  queuedAt          DateTime?
+  queuedById        String?
+  attemptedAt       DateTime?
+  transactionId     String?         @unique
+  invoiceNo         String?
+  publishStatus     Int?
+  sendTaxStatus     Int?
+  invoiceCode       String?
+  checkedAt         DateTime?
+  errorCode         String?
+  nextRunAt         DateTime?
+  reconcileAttempts Int             @default(0)
+  lastCheckError    String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([accountKey, series, status])
+  @@index([accountKey, series, queuedAt])
+  @@index([status, nextRunAt])
+  @@map("misa_invoice_issues")
+}
+
+model PaymentLedger {
+  id         String   @id @default(cuid())
+  invoiceId  String?
+  invoice    Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  paidDate         DateTime
+  amount           BigInt                   @default(0)
+  prepaidDelta     BigInt?
+  commissionAmount BigInt                   @default(0) @ignore
+  period           String
+  kind             PaymentLedgerKind        @default(PAYMENT)
+  paymentChannel   PaymentChannel?
+  note             String?
+  recordedById     String?
+  recordedBy       User?                    @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  reversedById     String?
+  reversalReason   String?
+  customerType     CustomerType?
+  bankTransfer     BankTransferTransaction?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([period])
+  @@index([invoiceId])
+  @@index([customerId])
+  @@map("payment_ledgers")
+}
+
+enum FinancePaymentRequestStatus {
+  OPEN
+  CANCELLED
+}
+
+enum BankTransferStatus {
+  PENDING_MATCH
+  RECORDED
+  IGNORED
+}
+
+// Immutable correlation token; never use a non-unique invoice number to allocate money.
+model FinancePaymentRequest {
+  id            String                      @id @default(cuid())
+  code          String                      @unique
+  invoiceId     String
+  invoice       Invoice                     @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  customerId    String
+  invoiceAmount BigInt
+  invoiceSentAt DateTime?
+  bankName      String
+  accountNumber String
+  status        FinancePaymentRequestStatus @default(OPEN)
+  transfers     BankTransferTransaction[]
+  createdAt     DateTime                    @default(now())
+  updatedAt     DateTime                    @updatedAt
+
+  @@index([invoiceId, status])
+  @@map("finance_payment_requests")
+}
+
+// Authenticated bank-event inbox; claim, ledger, allocation and audit commit together.
+model BankTransferTransaction {
+  id               String                 @id @default(cuid())
+  provider         String                 @default("SEPAY")
+  environment      String                 @default("TEST")
+  externalId       String
+  referenceCode    String?
+  bankName         String
+  accountNumber    String
+  content          String
+  transferType     String
+  amount           BigInt
+  transactionDate  DateTime
+  status           BankTransferStatus     @default(PENDING_MATCH)
+  matchReason      String?
+  paymentRequestId String?
+  paymentRequest   FinancePaymentRequest? @relation(fields: [paymentRequestId], references: [id], onDelete: SetNull)
+  paymentLedgerId  String?                @unique
+  paymentLedger    PaymentLedger?         @relation(fields: [paymentLedgerId], references: [id], onDelete: Restrict)
+  processedAt      DateTime?
+  reconciledById   String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([provider, environment, externalId])
+  @@index([status, createdAt])
+  @@index([accountNumber, transactionDate])
+  @@index([paymentRequestId])
+  @@map("bank_transfer_transactions")
+}
+
+model VatDemoInvoice {
+  id          String   @id @default(uuid())
+  invoiceId   String   @unique
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  number      String   @unique
+  snapshot    Json
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([createdAt])
+  @@map("vat_demo_invoices")
+}
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  name          String
+  accountType   String   @default("COMPANY")
+  bankBin       String
+  bankName      String
+  bankBranch    String?
+  accountNumber String
+  accountHolder String
+  isDefault     Boolean  @default(false)
+  active        Boolean  @default(true)
+  order         Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([bankBin, accountNumber])
+  @@map("bank_accounts")
+}
+
+model CompanyProfile {
+  id            String   @id @default(cuid())
+  name          String   @default("DHP ERP/CRM")
+  slogan        String?  @default("Hệ thống quản trị hợp nhất")
+  logoUrl       String?
+  taxCode       String?
+  address       String?
+  branch        String?
+  phone         String?
+  email         String?
+  legalRep      String?
+  legalRepTitle String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("company_profile")
+}
+
+model Department {
+  id             String          @id @default(cuid())
+  name           String          @unique
+  code           String          @unique
+  description    String?
+  managerId      String?
+  manager        User?           @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  positions      Position[]
+  users          User[]          @relation("UserDepartment")
+  calendarEvents CalendarEvent[] @relation("CalendarEventDepartment")
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@map("departments")
+}
+
+model CalendarEvent {
+  id               String        @id @default(cuid())
+  title            String
+  note             String?       @db.Text
+  startAt          DateTime
+  endAt            DateTime?
+  allDay           Boolean       @default(true)
+  kind             CalendarKind  @default(EVENT)
+  location         String?
+  scope            CalendarScope @default(PERSONAL)
+  departmentId     String?
+  department       Department?   @relation("CalendarEventDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  ownerId          String
+  owner            User          @relation("CalendarEventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  remindDaysBefore Int           @default(1)
+  remindedOn       String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([startAt])
+  @@index([ownerId])
+  @@index([scope, departmentId])
+  @@index([deletedAt, startAt])
+  @@map("calendar_events")
+}
+
+model Position {
+  id           String     @id @default(cuid())
+  name         String
+  code         String
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  users        User[]     @relation("UserPosition")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([departmentId, code])
+  @@map("positions")
+}
+
+model CustomRole {
+  code        String           @id
+  name        String
+  description String?          @db.Text
+  isSystem    Boolean          @default(false)
+  permissions RolePermission[]
+  userRoles   UserRole[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@map("custom_roles")
+}
+
+model RolePermission {
+  id         String     @id @default(cuid())
+  roleCode   String
+  role       CustomRole @relation(fields: [roleCode], references: [code], onDelete: Cascade)
+  permission String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@unique([roleCode, permission])
+  @@map("role_permissions")
+}
+
+model MobileSession {
+  id                  String                     @id @default(cuid())
+  userId              String
+  user                User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash    String                     @unique
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+  googleOAuthAttempts MobileGoogleOAuthAttempt[]
+  pushDevices         MobilePushDevice[]
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model MobileGoogleOAuthAttempt {
+  id                String        @id
+  sessionId         String
+  session           MobileSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  verifierEncrypted String
+  redirectUri       String
+  returnUri         String
+  expiresAt         DateTime
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([expiresAt])
+  @@index([sessionId])
+}
+
+model UserRole {
+  id        String     @id @default(cuid())
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleCode  String
+  role      CustomRole @relation(fields: [roleCode], references: [code], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([userId, roleCode])
+  @@map("user_roles")
+}
+
+enum PermissionEffect {
+  ALLOW
+  DENY
+}
+
+model UserPermissionOverride {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission String
+  effect     PermissionEffect
+  createdBy  String?
+  updatedBy  String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([userId, permission])
+  @@map("user_permission_overrides")
+}
+
+model TimekeepingSetting {
+  id                       String   @id @default(cuid())
+  effectiveDate            DateTime @default(now())
+  versionNote              String?
+  lateThreshold            String   @default("08:30")
+  standardCheckIn          String   @default("08:00")
+  standardCheckOut         String   @default("17:00")
+  workingDays              String[] @default(["T2", "T3", "T4", "T5", "T6", "T7"])
+  specialHolidays          String?  @db.Text
+  standardDaysCount        Int      @default(26)
+  maxWorkHoursPerDay       Float    @default(8.0)
+  allowedVarianceHours     Float    @default(2.0)
+  remoteApprovalType       String   @default("Quản lý trực tiếp")
+  rolesRequireSelfie       String[] @default(["ACCOUNTANT", "SALES", "HR", "FINANCE"])
+  officeName               String   @default("Trụ sở chính")
+  officeAddress            String?
+  officeLatitude           Float?
+  officeLongitude          Float?
+  officeRadiusMeters       Int      @default(200)
+  allowRemoteCheckIn       Boolean  @default(true)
+  requireWfhApproval       Boolean  @default(true)
+  mobileAppGpsEnabled      Boolean  @default(true)
+  autoGpsCheckIn           Boolean  @default(true)
+  lunchBreakStart          String   @default("12:00")
+  lunchBreakEnd            String   @default("13:00")
+  lunchBreakDuration       Float    @default(1.0)
+  allowEarlyCheckInMinutes Int      @default(30)
+  allowLateCheckOutMinutes Int      @default(15)
+  isActive                 Boolean  @default(true)
+  createdById              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@index([effectiveDate])
+  @@map("timekeeping_settings")
+}
+
+enum WorkCalendarExceptionType {
+  HOLIDAY // Ngày lễ / ngày nghỉ có hưởng chế độ
+  COMPANY_OFF // Ngày nghỉ riêng của doanh nghiệp
+  WORKING_DAY // Ngày làm bù, ghi đè lịch tuần
+}
+
+model WorkCalendarException {
+  id          String                    @id @default(cuid())
+  date        String                    @unique // YYYY-MM-DD theo Asia/Ho_Chi_Minh
+  endDate     String? // Inclusive; null means the legacy single-day entry
+  name        String
+  type        WorkCalendarExceptionType
+  isPaid      Boolean                   @default(true)
+  workCredit  Float? // Credit per full calendar day; null preserves legacy isPaid (1 or 0)
+  note        String?                   @db.Text
+  createdById String?
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  @@index([type])
+  @@map("work_calendar_exceptions")
+}
+
+model TimekeepingLog {
+  id                   String                  @id @default(cuid())
+  userId               String
+  user                 User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date                 String // YYYY-MM-DD
+  checkInTime          DateTime?
+  checkOutTime         DateTime?
+  checkInPhoto         String?                 @db.Text
+  checkOutPhoto        String?                 @db.Text
+  checkInLat           Float?
+  checkInLng           Float?
+  checkOutLat          Float?
+  checkOutLng          Float?
+  checkInLocationName  String?
+  checkOutLocationName String?
+  autoCheckIn          Boolean                 @default(false)
+  autoCheckOut         Boolean                 @default(false)
+  lastSeenAt           DateTime?
+  lastSeenAtSite       Boolean                 @default(false)
+  lastSeenLat          Float?
+  lastSeenLng          Float?
+  isLate               Boolean                 @default(false)
+  isEarlyLeave         Boolean                 @default(false)
+  isFlaggedLocation    Boolean                 @default(false)
+  status               String                  @default("NORMAL")
+  workHours            Float                   @default(0)
+  note                 String?                 @db.Text
+  adjustments          TimekeepingAdjustment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@index([date])
+  @@index([status])
+  @@map("timekeeping_logs")
+}
+
+enum TimekeepingAdjustmentDecision {
+  APPROVED
+  REJECTED
+}
+
+model TimekeepingAdjustment {
+  id                   String                        @id @default(cuid())
+  timekeepingLogId     String
+  timekeepingLog       TimekeepingLog                @relation(fields: [timekeepingLogId], references: [id], onDelete: Cascade)
+  userId               String
+  user                 User                          @relation("AttendanceAdjustmentEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  date                 String
+  decision             TimekeepingAdjustmentDecision
+  issueCodes           String[]
+  previousCheckInTime  DateTime?
+  previousCheckOutTime DateTime?
+  adjustedCheckInTime  DateTime?
+  adjustedCheckOutTime DateTime?
+  reason               String                        @db.Text
+  reviewedById         String?
+  reviewedBy           User?                         @relation("AttendanceAdjustmentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdAt            DateTime                      @default(now())
+
+  @@index([userId, date, createdAt])
+  @@index([timekeepingLogId])
+  @@index([reviewedById])
+  @@index([decision])
+  @@map("timekeeping_adjustments")
+}
+
+enum OnboardingStatus {
+  PENDING
+  COLLECTING
+  CHECKING
+  READY
+  ACTIVE
+  PAUSED
+}
+
+enum DocumentStatus {
+  MISSING
+  SUBMITTED
+  VERIFIED
+}
+
+model CustomerOnboardingDocument {
+  id           String         @id @default(cuid())
+  customerId   String
+  customer     Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name         String
+  required     Boolean        @default(true)
+  status       DocumentStatus @default(MISSING)
+  note         String?
+  verifiedAt   DateTime?
+  verifiedById String?
+  verifiedBy   User?          @relation("DocVerifier", fields: [verifiedById], references: [id])
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@map("customer_onboarding_documents")
+}
+
+model OnboardingHistory {
+  id          String           @id @default(cuid())
+  customerId  String
+  customer    Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  fromStatus  OnboardingStatus
+  toStatus    OnboardingStatus
+  reason      String?
+  changedById String
+  changedBy   User             @relation("OnboardingHistoryUser", fields: [changedById], references: [id])
+  changedAt   DateTime         @default(now())
+
+  @@map("onboarding_histories")
+}
+
+// ============================================================
+// MODULE NHÂN SỰ NỘI BỘ DHP (HR PHASE 1)
+// ============================================================
+
+enum LeaveStatus {
+  PENDING // Chờ duyệt
+  APPROVED // Đã duyệt
+  REJECTED // Từ chối
+  WITHDRAWN
+  CANCEL_REQUESTED
+  CANCELLED
+}
+
+enum LeaveApprovalMode {
+  NO_VALIDATION
+  TIME_OFF_OFFICER
+  EMPLOYEE_APPROVER
+  BOTH
+}
+
+enum LeaveType {
+  ANNUAL // Nghỉ phép năm
+  SICK // Nghỉ ốm
+  UNPAID // Nghỉ không lương
+  MATERNITY // Nghỉ thai sản
+  WFH // Làm việc từ xa (WFH)
+  OTHER // Khác hoặc mã loại đơn mở rộng
+}
+
+model LeaveTypeSetting {
+  code                       String             @id @db.VarChar(50)
+  label                      String
+  description                String?            @db.Text
+  deductAnnualLeave          Boolean            @default(false)
+  allocationApprovalRequired Boolean            @default(true)
+  employeeAllocationRequests Boolean            @default(false)
+  workCredit                 Float              @default(0)
+  requiresApproval           Boolean            @default(true)
+  approvalMode               LeaveApprovalMode?
+  escalationAfterHours       Float              @default(2)
+  timeOffOfficerId           String?
+  timeOffOfficer             User?              @relation("LeaveTypeOfficer", fields: [timeOffOfficerId], references: [id], onDelete: SetNull)
+  isActive                   Boolean            @default(true)
+  displayOrder               Int                @default(0)
+  createdById                String?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+
+  @@index([isActive, displayOrder])
+  @@index([timeOffOfficerId])
+  @@map("leave_type_settings")
+}
+
+model EmployeeProfile {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code           String?   @unique // Mã NV (vd NV170001)
+  avatarKey      String?
+  position       String?
+  contractType   String? // Trạng thái làm việc: THU_VIEC / CHINH_THUC / CTV / HOC_VIEC
+  employmentType String? // FULL_TIME / PART_TIME
+  hireDate       DateTime?
+  idNumber       String? // CCCD
+  birthday       DateTime?
+  phone          String?
+  address        String?
+
+  // Cấu hình Lương & Thuế DHP
+  baseSalary     BigInt? // Lương cơ bản / Lương cứng (VND)
+  payGrade       Int? // Bậc lương (0-10)
+  diligenceGrade String? // Bậc chuyên cần (A/B/C/D)
+  allowPhone     Boolean @default(false) // Hỗ trợ điện thoại
+  allowFuel      Boolean @default(false) // Hỗ trợ xăng xe
+  allowMeal      Boolean @default(false) // Hỗ trợ ăn trưa
+  taxCode        String? // MST cá nhân
+  dependents     Int     @default(0) // Số người phụ thuộc giảm trừ TNCN
+  hasBhxh        Boolean @default(false) // Cờ đóng BHXH
+  annualLeave    Int     @default(0) // Dữ liệu cũ; số phép mới lấy từ LeaveAllocation
+  leaveUsed      Float   @default(0) // Hỗ trợ phép nửa ngày
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@map("employee_profiles")
+}
+
+model LeaveRequest {
+  id                       String                 @id @default(cuid())
+  userId                   String
+  user                     User                   @relation("LeaveOwner", fields: [userId], references: [id], onDelete: Cascade)
+  approverId               String?
+  approver                 User?                  @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  assignedApproverId       String?
+  assignedApprover         User?                  @relation("LeaveReviewer", fields: [assignedApproverId], references: [id], onDelete: SetNull)
+  escalatedApproverId      String?
+  escalatedApprover        User?                  @relation("LeaveEscalationReviewer", fields: [escalatedApproverId], references: [id], onDelete: SetNull)
+  escalatedAt              DateTime?
+  escalationAfterHours     Float                  @default(2)
+  approvalMode             LeaveApprovalMode?
+  timeOffOfficerId         String?
+  timeOffOfficer           User?                  @relation("LeaveRequestOfficer", fields: [timeOffOfficerId], references: [id], onDelete: SetNull)
+  firstApprovedById        String?
+  firstApprovedBy          User?                  @relation("LeaveFirstApprover", fields: [firstApprovedById], references: [id], onDelete: SetNull)
+  firstApprovedAt          DateTime?
+  policyLabel              String?
+  policyWorkCredit         Float?
+  policyDeductAnnualLeave  Boolean?
+  balanceTypeCode          String?                @db.VarChar(50)
+  allocationDebits         LeaveAllocationDebit[]
+  workingDates             String[]               @default([])
+  yearCharges              LeaveYearCharge[]
+  cancellationReason       String?                @db.Text
+  cancellationRequestedAt  DateTime?
+  cancellationRejectReason String?                @db.Text
+  cancelledAt              DateTime?
+  cancelledById            String?
+  leaveType                LeaveType              @default(ANNUAL) // Trường tương thích dữ liệu cũ
+  leaveTypeCode            String?                @db.VarChar(50) // Mã động; null thì dùng leaveType
+  startDate                DateTime
+  endDate                  DateTime
+  daysCount                Float                  @default(1.0)
+  period                   LeaveDayPeriod         @default(FULL_DAY)
+  attachments              LeaveAttachment[]
+  sourceDraft              LeaveDraft?
+  reason                   String                 @db.Text
+  status                   LeaveStatus            @default(PENDING)
+  approvedAt               DateTime?
+  rejectReason             String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([assignedApproverId, status])
+  @@index([escalatedApproverId, status])
+  @@index([status, escalatedAt, createdAt])
+  @@map("leave_requests")
+}
+
+model LeaveAnnualBalance {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  year               Int
+  allocated          Float
+  carried            Float            @default(0)
+  adjustment         Float            @default(0)
+  openingUsed        Float            @default(0)
+  revision           Int              @default(1)
+  note               String?          @db.Text
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  migratedAllocation LeaveAllocation?
+
+  @@unique([userId, year])
+  @@map("leave_annual_balances")
+}
+
+enum LeaveAllocationType {
+  REGULAR
+  ACCRUAL
+}
+
+enum LeaveAllocationStatus {
+  PENDING
+  APPROVED
+  REFUSED
+}
+
+enum LeaveAccrualFrequency {
+  MONTHLY
+  YEARLY
+}
+
+enum LeaveAccrualGainTime {
+  START
+  END
+}
+
+enum LeaveCarryOverMode {
+  NONE
+  ALL
+  LIMITED
+}
+
+model LeaveAccrualPlan {
+  id             String                @id @default(cuid())
+  name           String
+  leaveTypeCode  String?               @db.VarChar(50)
+  frequency      LeaveAccrualFrequency @default(MONTHLY)
+  daysPerPeriod  Float
+  gainTime       LeaveAccrualGainTime  @default(END)
+  capDays        Float?
+  carryOver      LeaveCarryOverMode    @default(NONE)
+  carryOverLimit Float?
+  isActive       Boolean               @default(true)
+  allocations    LeaveAllocation[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([isActive, leaveTypeCode])
+  @@map("leave_accrual_plans")
+}
+
+model LeaveAllocation {
+  id                String                  @id @default(cuid())
+  userId            String
+  user              User                    @relation("LeaveAllocationEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  leaveTypeCode     String                  @db.VarChar(50)
+  name              String
+  type              LeaveAllocationType     @default(REGULAR)
+  status            LeaveAllocationStatus   @default(PENDING)
+  days              Float                   @default(0)
+  startDate         String                  @db.VarChar(10)
+  endDate           String?                 @db.VarChar(10)
+  planId            String?
+  plan              LeaveAccrualPlan?       @relation(fields: [planId], references: [id], onDelete: Restrict)
+  createdById       String
+  createdBy         User                    @relation("LeaveAllocationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  reviewedById      String?
+  reviewedBy        User?                   @relation("LeaveAllocationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt        DateTime?
+  refusalReason     String?                 @db.Text
+  note              String?                 @db.Text
+  revision          Int                     @default(1)
+  legacyBalanceId   String?                 @unique
+  legacyBalance     LeaveAnnualBalance?     @relation(fields: [legacyBalanceId], references: [id], onDelete: Restrict)
+  legacyOpeningUsed Float                   @default(0)
+  credits           LeaveAllocationCredit[]
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@index([userId, leaveTypeCode, status])
+  @@index([status, type])
+  @@map("leave_allocations")
+}
+
+model LeaveAllocationCredit {
+  id            String                 @id @default(cuid())
+  allocationId  String
+  allocation    LeaveAllocation        @relation(fields: [allocationId], references: [id], onDelete: Cascade)
+  key           String                 @db.VarChar(80)
+  days          Float
+  effectiveDate String                 @db.VarChar(10)
+  expiresAt     String?                @db.VarChar(10)
+  debits        LeaveAllocationDebit[]
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@unique([allocationId, key])
+  @@index([effectiveDate, expiresAt])
+  @@map("leave_allocation_credits")
+}
+
+model LeaveAllocationDebit {
+  id        String                @id @default(cuid())
+  creditId  String
+  credit    LeaveAllocationCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+  requestId String
+  request   LeaveRequest          @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  date      String                @db.VarChar(10)
+  days      Float
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  @@unique([requestId, creditId, date])
+  @@index([creditId])
+  @@map("leave_allocation_debits")
+}
+
+model LeaveYearCharge {
+  id        String       @id @default(cuid())
+  requestId String
+  request   LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  year      Int
+  days      Float
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([requestId, year])
+  @@index([year])
+  @@map("leave_year_charges")
+}
+
+enum LeaveDayPeriod {
+  FULL_DAY
+  MORNING
+  AFTERNOON
+}
+
+// Drafts do not reserve annual leave or enter the approval queue.
+model LeaveDraft {
+  id                 String            @id @default(cuid())
+  userId             String
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leaveTypeCode      String?           @db.VarChar(50)
+  startDate          String?           @db.VarChar(10)
+  endDate            String?           @db.VarChar(10)
+  period             LeaveDayPeriod    @default(FULL_DAY)
+  reason             String            @default("") @db.Text
+  revision           Int               @default(1)
+  submittedRequestId String?           @unique
+  submittedRequest   LeaveRequest?     @relation(fields: [submittedRequestId], references: [id], onDelete: SetNull)
+  attachments        LeaveAttachment[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([userId, submittedRequestId, updatedAt])
+  @@map("leave_drafts")
+}
+
+model LeaveAttachment {
+  id           String        @id @default(cuid())
+  draftId      String
+  draft        LeaveDraft    @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  requestId    String?
+  request      LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  originalName String
+  storageKey   String        @unique
+  contentType  String
+  size         Int
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([draftId])
+  @@index([requestId])
+  @@map("leave_attachments")
+}
+
+model RemoteWorkRequest {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation("RemoteOwner", fields: [userId], references: [id], onDelete: Cascade)
+  approverId   String?
+  approver     User?       @relation("RemoteApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  workDate     DateTime
+  reason       String      @db.Text
+  status       LeaveStatus @default(PENDING)
+  approvedAt   DateTime?
+  rejectReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([workDate])
+  @@index([status])
+  @@map("remote_work_requests")
+}
+
+model Notification {
+  id             String               @id @default(cuid())
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String
+  body           String?              @db.Text
+  link           String?
+  type           String               @default("OTHER")
+  entityType     String?
+  entityId       String?
+  read           Boolean              @default(false)
+  readAt         DateTime?
+  seenAt         DateTime?
+  dedupeKey      String?              @unique
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  pushDeliveries MobilePushDelivery[]
+  webDeliveries WebPushDelivery[]
+  pushPending    Boolean              @default(false)
+  priority       Int                  @default(2)
+
+  @@index([userId, read, createdAt])
+  @@index([userId, read, seenAt])
+  @@index([userId, createdAt])
+  @@index([pushPending, createdAt])
+  @@index([read, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category String
+  inApp Boolean @default(true)
+  webPush Boolean @default(true)
+  mobilePush Boolean @default(true)
+  email Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  @@unique([userId, category])
+  @@map("notification_preferences")
+}
+
+model NotificationArchive {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  snapshot Json
+  createdAt DateTime
+  archivedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId, archivedAt])
+  @@map("notification_archives")
+}
+
+model WebPushSubscription {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint String @unique
+  p256dh String
+  auth String
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries WebPushDelivery[]
+  @@index([userId, revokedAt])
+  @@map("web_push_subscriptions")
+}
+
+model WebPushDelivery {
+  id String @id @default(cuid())
+  notificationId String
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  subscriptionId String
+  subscription WebPushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  status String @default("PENDING")
+  attempts Int @default(0)
+  lastErrorCode String?
+  nextAttemptAt DateTime @default(now())
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([notificationId, subscriptionId])
+  @@index([status, nextAttemptAt])
+  @@map("web_push_deliveries")
+}
+
+model NotificationAggregate {
+  id String @id @default(cuid())
+  groupKey String @unique
+  recipientId String
+  type String
+  title String
+  link String?
+  count Int @default(1)
+  dueAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([dueAt])
+  @@map("notification_aggregates")
+}
+
+model MobilePushDevice {
+  id             String               @id @default(cuid())
+  installationId String               @unique
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId      String
+  session        MobileSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  token          String               @unique
+  projectId      String
+  platform       String
+  disabledAt     DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  deliveries     MobilePushDelivery[]
+
+  @@index([userId, disabledAt])
+  @@index([sessionId])
+  @@map("mobile_push_devices")
+}
+
+model MobilePushDelivery {
+  id             String           @id @default(cuid())
+  notificationId String
+  notification   Notification     @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         MobilePushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  status         String           @default("PENDING")
+  attempts       Int              @default(0)
+  nextAttemptAt  DateTime         @default(now())
+  leaseUntil     DateTime?
+  ticketId       String?
+  lastErrorCode  String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([notificationId, deviceId])
+  @@index([status, nextAttemptAt])
+  @@map("mobile_push_deliveries")
+}
+
+enum CronRunStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+  ABANDONED
+}
+
+model CronRun {
+  id                   String                  @id @default(cuid())
+  jobName              String
+  scheduleKey          String
+  status               CronRunStatus           @default(RUNNING)
+  triggeredBy          String                  @default("SCHEDULER") // SCHEDULER, MANUAL, RETRY
+  requestedPeriod      String?
+  dryRun               Boolean                 @default(false)
+  schedulerName        String?
+  startedAt            DateTime                @default(now())
+  finishedAt           DateTime?
+  leaseExpiresAt       DateTime
+  scannedCount         Int                     @default(0)
+  createdCount         Int                     @default(0)
+  updatedCount         Int                     @default(0)
+  skippedCount         Int                     @default(0)
+  failedCount          Int                     @default(0)
+  errorSummary         String?                 @db.Text
+  attempt              Int                     @default(1)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+
+  @@unique([jobName, scheduleKey])
+  @@index([jobName, status])
+  @@index([startedAt])
+  @@map("cron_runs")
+}
+
+model CustomerStatusHistory {
+  id                 String        @id @default(cuid())
+  customerId         String
+  customer           Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  fromStatus         ServiceStatus
+  toStatus           ServiceStatus
+  effectiveDate      DateTime
+  pausedUntil        DateTime?
+  pauseReminderAt    DateTime?
+  reasonCategory     String?
+  reasonDetail       String        @db.Text
+  dissolutionRef     String?
+  handoverChecklist  Json?
+  attachmentIds      String[]      @default([])
+  changedById        String?
+  changedBy          User?         @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  changedAt          DateTime      @default(now())
+
+  @@index([customerId, changedAt])
+  @@map("customer_status_histories")
+}
+
+model TaskActivityLog {
+  id String @id @default(cuid())
+  taskId String
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorId String?
+  actionType String
+  detail String? @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+  @@map("task_activity_logs")
+}

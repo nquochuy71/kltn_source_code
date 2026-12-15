@@ -1,0 +1,5 @@
+prisma/migrations/**/migration.sql text eol=lf
+deploy/ec2/*.sh text eol=lf
+deploy/ec2/*.env.example text eol=lf
+deploy/ec2/Caddyfile text eol=lf
+deploy/systemd/kltn-cron-worker.service text eol=lf

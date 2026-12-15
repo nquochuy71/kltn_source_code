@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --color-brand-100: #F0E8E0;
+  --color-brand-200: #E5D8CD;
+  --color-brand-300: #C9B09B;
+  --color-brand-800: #38261B;
+  --color-brand-900: #2D1E15;
+  --background: #ffffff;
+  --foreground: #171717;
+  --color-brand-500: #6F4E37;
+  --color-brand-600: #5C402D;
+  --color-brand-50: #F8F5F2;
+  --color-brand-400: #8D6548;
+  --color-brand-700: #4A3324;
+  --color-brand-950: #231710;
+
+  /* Semantic setup states: centralized so components do not hardcode status colors. */
+  --status-unconfigured: #a68d09;
+  --status-configured: #58c037;
+  --status-paid: #58c037;
+  --status-overdue: #f23030;
+  --customer-type-enterprise: #053bb5;
+  --customer-type-household: #824a80;
+  --status-info: var(--customer-type-enterprise);
+  --status-success: var(--status-paid);
+  --status-danger: var(--status-overdue);
+  --status-inactive: #52525b;
+  --status-reviewing: #deba00;
+  --status-paused: #ff7600;
+
+  --sidebar-gradient: linear-gradient(180deg, var(--color-brand-500) 0%, var(--color-brand-700) 100%);
+  
+  /* Scale root font-size up slightly (from 16px to 16.8px) to improve readability of all rem-based elements */
+  font-size: 105%;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-brand-100: var(--color-brand-100);
+  --color-brand-200: var(--color-brand-200);
+  --color-brand-300: var(--color-brand-300);
+  --color-brand-800: var(--color-brand-800);
+  --color-brand-900: var(--color-brand-900);
+  --color-brand-500: var(--color-brand-500);
+  --color-brand-600: var(--color-brand-600);
+  --color-brand-50: var(--color-brand-50);
+  --color-brand-400: var(--color-brand-400);
+  --color-brand-700: var(--color-brand-700);
+  --color-brand-950: var(--color-brand-950);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Dashboard pages scroll inside the shell, never on the document as well. */
+html:has(.app-shell),
+body:has(.app-shell) {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 
+  Scale up raw arbitrary font size utilities used in the codebase 
+  by mapping them to slightly larger rem units. This ensures they 
+  scale proportionally with the root font-size override.
+*/
+.text-\[8px\] { font-size: 0.625rem !important; }   /* Was ~8px, now ~10px */
+.text-\[9px\] { font-size: 0.6875rem !important; }  /* Was ~9px, now ~11px */
+.text-\[10px\] { font-size: 0.75rem !important; }   /* Was ~10px, now ~12px */
+.text-\[11px\] { font-size: 0.8125rem !important; } /* Was ~11px, now ~13px */
+.text-\[13px\] { font-size: 0.875rem !important; }  /* Was ~13px, now ~14px */
+.text-\[15px\] { font-size: 1.0625rem !important; } /* Was ~15px, now ~17px */
+
+.line-clamp-2 {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical !important;
+  -webkit-line-clamp: 2 !important;
+  line-clamp: 2 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+
+/* Shared navigation remains usable with keyboard and reduced motion preferences. */
+@media (prefers-reduced-motion: reduce) {
+  .app-shell *, .app-shell *::before, .app-shell *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg16-bookworm
+    container_name: kltn_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kltn
+      POSTGRES_PASSWORD: kltn_local_dev
+      POSTGRES_DB: kltn_erp
+    ports:
+      - "5441:5432"
+    volumes:
+      - kltn_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kltn -d kltn_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  kltn_pgdata:
